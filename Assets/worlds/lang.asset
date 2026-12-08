@@ -259,6 +259,8 @@ MonoBehaviour:
       value: "Create"
     - key: settings.entry.audio.channel.world
       value: "Monde"
+    - key: world.no_home
+      value: "No home world"
   - IETF: fr-FR
     entries:
     - key: world.search.data.title
@@ -429,3 +431,5 @@ MonoBehaviour:
       value: "Cr\xE9er"
     - key: settings.entry.audio.channel.world
       value: "World"
+    - key: world.no_home
+      value: "Aucun monde d\xE9fini"

@@ -1,123 +1,106 @@
+using System;
 using Cysharp.Threading.Tasks;
 using Nox.CCK.Convertors;
 using Nox.CCK.Language;
 using Nox.CCK.Network;
-using Nox.CCK.Utils;
 using Nox.CCK.Network.Assets;
-using Nox.UI;
+using Nox.CCK.Utils;
+using Nox.UI.Declarative;
+using Nox.UI.Declarative.Layouts;
 using Nox.UI.Widgets;
 using Nox.Users;
 using UnityEngine;
-using UnityEngine.UI;
 
 namespace Nox.Worlds.Runtime.Clients.Widgets {
-	public class HomeWidget : MonoBehaviour, IWidget {
-		public static string GetDefaultKey()
+	public class HomeWidget : IWidgetDocument {
+		public static string GetDefaultPath()
 			=> "home";
 
-		private int               _mid;
-		private Image             _image;
-		private AspectRatioFitter _ratio;
-		private GameObject        _container;
-		private GameObject        _content;
-		private Image             _icon;
-		private TextLanguage      _label;
+		public static IWidgetGenerator Generator()
+			=> new WidgetGenerator(
+				context => GetHome().IsValid()
+					? new HomeWidget(context)
+					: null
+			);
 
-		private void OnClick()
-			=> Client.UiAPI?.SendGoto(_mid, WorldPage.GetStaticKey(), "identifier", GetHome());
+		private readonly IContext _context;
 
-		public string GetKey()
-			=> GetDefaultKey();
+		private UiNode _root;
+		private bool _loaded;
+		private string _title;
+		private string _banner;
 
-		public Vector2Int GetSize()
+		public HomeWidget(IContext context)
+			=> _context = context;
+
+		public string Path
+			=> GetDefaultPath();
+
+		public Vector2Int Size
 			=> new(3, 2);
 
-		public int GetPriority()
+		public int Priority
 			=> 99;
+
+		public INode Root {
+			get {
+				if (_root != null && !_root.IsDirty)
+					return _root;
+
+				_root = Build();
+				Load();
+
+				return _root;
+			}
+		}
 
 		static internal Identifier GetHome(ICurrentUser current = null) {
 			var user = current ?? Main.UserAPI?.Current;
-			return user != null ? user.Home : Identifier.Invalid;
+			return user != null
+				? user.Home
+				: Identifier.Invalid;
 		}
 
-		public async UniTask UpdateContent() {
-			var identifier = GetHome();
-			if (!identifier.IsValid()) {
-				_container.SetActive(false);
-				_label.UpdateText("world.no_home");
-				return;
-			}
+		private UiNode Build()
+			=> UiWidgetCard.Tile(
+				UiWidgetCard.Cover(_banner),
+				string.IsNullOrEmpty(_title)
+					? new Language("world.no_home")
+					: Language.Literal(_title),
+				OnClick,
+				icon: "icons/home.png"
+			);
 
-			if (!_image.sprite)
-				_container.SetActive(false);
+		private void Load() {
+			if (_loaded)
+				return;
+
+			_loaded = true;
+			Fetch().Forget();
+		}
+
+		private async UniTask Fetch() {
+			var identifier = GetHome();
+
+			if (!identifier.IsValid())
+				return;
 
 			var home = await Main.Instance.Network.Fetch(identifier);
-			if (home == null) {
-				_container.SetActive(false);
-				_label.UpdateText("world.no_home");
+
+			if (home == null)
 				return;
-			}
 
-			_label.UpdateText("value", new[] { home.Title?.Resolve() ?? identifier.ToString() });
+			_title = home.Title?.Resolve() ?? identifier.ToString();
+			_banner = home.BestImage(16f / 9f)?.Url;
 
-			await UpdateBanner(home);
+			if (_root != null)
+				_root.IsDirty = true;
 		}
 
-		private async UniTask UpdateBanner(IWorld home) {
-			var url = home.BestImage(16f / 9f)?.Url;   // wide banner
-
-			if (string.IsNullOrEmpty(url)) {
-				_container.SetActive(false);
-				return;
-			}
-
-			// Enable container so NetworkImage can start loading
-			_container.SetActive(true);
-
-			var networkImage = _image.GetOrAddComponent<NetworkImage>();
-			networkImage.OnSuccess.AddListener(texture => {
-				if (texture && texture.height > 0) {
-					_ratio.aspectRatio = (float)texture.width / texture.height;
-				}
-			});
-			networkImage.OnError.AddListener(_ => {
-				_container.SetActive(false);
-			});
-			networkImage.Url = url;
-		}
-
-		public static bool TryMake(IMenu menu, RectTransform parent, out (GameObject, IWidget) values) {
-			if (!GetHome().IsValid()) {
-				values = (null, null);
-				return false;
-			}
-
-			var prefab    = Client.GetAsset<GameObject>("ui:prefabs/grid_item.prefab");
-			var instance  = Instantiate(prefab, parent);
-			var component = instance.AddComponent<HomeWidget>();
-			component._mid = menu.Id;
-
-			var button = Reference.GetComponent<Button>("button", instance);
-			button.onClick.AddListener(component.OnClick);
-			instance.name = $"[{component.GetKey()}_{instance.GetId()}]";
-			values        = (instance, component);
-
-			prefab               = Client.GetAsset<GameObject>("ui:prefabs/large_widget.prefab");
-			component._content   = Instantiate(prefab, Reference.GetComponent<RectTransform>("content", instance));
-			component._image     = Reference.GetComponent<Image>("image", component._content);
-			component._ratio     = Reference.GetComponent<AspectRatioFitter>("image_ratio", component._content);
-			component._container = Reference.GetReference("image_container", component._content);
-			component._icon      = Reference.GetComponent<Image>("icon", component._content);
-			component._label     = Reference.GetComponent<TextLanguage>("label", component._content);
-
-			component.UpdateContent().Forget();
-			component.UpdateIcon().Forget();
-
-			return true;
-		}
-
-		private async UniTask UpdateIcon() {
-			_icon.sprite = await Client.GetAssetAsync<Sprite>("ui:icons/home.png");
-		}
+		private void OnClick()
+			=> _context?.Tab?.Navigate(
+				WorldPage.GetStaticKey(),
+				("identifier", GetHome())
+			);
 	}
 }
