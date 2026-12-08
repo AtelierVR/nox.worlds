@@ -485,13 +485,11 @@ namespace Nox.Worlds.Runtime.Clients {
 		private void OnMakeInstanceClicked() {
 			if (Page?.World == null)
 				return;
-			Client.UiAPI?.SendGoto(
+			Client.UiAPI?.Navigate(
 				Page.MId,
-				"instance_create",
-				Page.World,
-				AssetIdentifierExtensions.IsPreferredVersion(Page.Release)
-					? null
-					: Page.Release
+				"instance_create", 
+        ("world", Page.World), 
+        ("release", AssetIdentifierExtensions.IsPreferredVersion(Page.Release) ? 0u : Page.Release)
 			);
 		}
 

@@ -83,6 +83,7 @@ namespace Nox.Worlds.Runtime {
 				?.GetInstance<ISessionAPI>();
 
 		private EventSubscription[] _events;
+		private CancellationTokenSource _homeContext;
 
 		static internal IAudioAPI AudioAPI
 			=> Instance.CoreAPI.ModAPI
@@ -114,14 +115,14 @@ namespace Nox.Worlds.Runtime {
 			WorldRegister = new ChannelRegister("world", new[] { "general" }, api);
 
 			_events = new EventSubscription[] {
-				api.EventAPI.Subscribe("user_logout", OnUserLogout),
+				api.EventAPI.Subscribe("user_update", OnUserUpdate),
 			};
 
 			var user = api.ModAPI.GetMod("users")
 				?.GetInstance<IUserAPI>()?.Current;
 
 			if (user != null)
-				PreDownloadHomeWorldAsync(user).Forget();
+				PreDownloadHomeWorld(user);
 		}
 
 		private bool OnCheckRequest(IWorldDescriptor descriptor) {
@@ -144,6 +145,10 @@ namespace Nox.Worlds.Runtime {
 			foreach (var ev in _events)
 				CoreAPI.EventAPI.Unsubscribe(ev);
 			_events = Array.Empty<EventSubscription>();
+
+			_homeContext?.Cancel();
+			_homeContext?.Dispose();
+			_homeContext = null;
 
 			// Unregister world volume channel
 			WorldRegister?.Dispose();
@@ -255,18 +260,14 @@ namespace Nox.Worlds.Runtime {
 		#region Home World Pre-download
 
 		private void OnUserUpdate(EventData context) {
-			if (!context.TryGet<ICurrentUser>(0, out var user) || user == null) {
-				// user_update avec null = déconnexion (InvokeLogout → InvokeUpdate(null))
-				ClearWorldConfig();
+			if (!context.TryGet<ICurrentUser>(0, out var user) || user == null)
 				return;
-			}
-			PreDownloadHomeWorldAsync(user).Forget();
+			PreDownloadHomeWorld(user);
 		}
 
-		private static void OnUserLogout(EventData context) {
-			ClearWorldConfig();
-		}
-
+		/// <summary>
+		/// Removes the home world of the configuration: the client falls back on the world shipped with the game.
+		/// </summary>
 		private static void ClearWorldConfig() {
 			var config = Config.Load();
 			config.Remove("world.hash");
@@ -274,7 +275,18 @@ namespace Nox.Worlds.Runtime {
 			config.Save();
 		}
 
-		private async UniTask PreDownloadHomeWorldAsync(ICurrentUser user) {
+		/// <summary>
+		/// Starts a pre-download pass for the home world of <paramref name="user"/> and cancels the previous one: a
+		/// home changed while the former is still being resolved or downloaded must not be saved over the new one.
+		/// </summary>
+		private void PreDownloadHomeWorld(ICurrentUser user) {
+			_homeContext?.Cancel();
+			_homeContext?.Dispose();
+			_homeContext = new CancellationTokenSource();
+			PreDownloadHomeWorldAsync(user, _homeContext.Token).Forget();
+		}
+
+		private async UniTask PreDownloadHomeWorldAsync(ICurrentUser user, CancellationToken token) {
 			var identifier = user.Home;
 			if (!identifier.IsValid()) {
 				// Pas de home world : on efface la config pour que le default soit utilisé
@@ -282,14 +294,28 @@ namespace Nox.Worlds.Runtime {
 				return;
 			}
 
+			var id     = identifier.ToString(user.Server);
+			var config = Config.Load();
+
+			// The entry is already the home world and its bundle is still cached: nothing to resolve, and no network
+			// call for a user update that only touched the presence or the display.
+			if (config.Get<string>(new[] { "world", "id" }) == id
+				&& HasInCache(config.Get<string>(new[] { "world", "hash" })))
+				return;
+
 			// Bundle compatible avec la plateforme et le moteur courants
 			IAssetFile asset;
 			try {
-				asset = await ResolveBundle(identifier);
+				asset = await ResolveBundle(identifier, token);
+			} catch (OperationCanceledException) {
+				return;
 			} catch (Exception e) {
 				CoreAPI.LoggerAPI.LogWarning($"[World] Failed to resolve the bundle of home world '{identifier}': {e.Message}");
 				return;
 			}
+
+			if (token.IsCancellationRequested)
+				return;
 
 			if (asset == null || string.IsNullOrEmpty(asset.Url)) {
 				CoreAPI.LoggerAPI.LogWarning(
@@ -310,8 +336,11 @@ namespace Nox.Worlds.Runtime {
 			if (!HasInCache(hash)) {
 				CoreAPI.LoggerAPI.LogDebug($"[World] Pre-downloading home world '{identifier}' (hash: {hash})...");
 				try {
-					var download = DownloadToCache(new IdentifierCache(identifier, asset));
-					await download.Start();
+					// A download already running for that bundle is reused by the shared cache, so switching between two
+					// users sharing the same home world does not download it twice.
+					await DownloadToCache(new IdentifierCache(identifier, asset), token: token).Start();
+				} catch (OperationCanceledException) {
+					return;
 				} catch (Exception e) {
 					CoreAPI.LoggerAPI.LogWarning($"[World] Pre-download failed for home world '{identifier}': {e.Message}");
 					return;
@@ -325,9 +354,13 @@ namespace Nox.Worlds.Runtime {
 				CoreAPI.LoggerAPI.LogDebug($"[World] Home world '{identifier}' already in cache (hash: {hash}).");
 			}
 
+			if (token.IsCancellationRequested)
+				return;
+
 			// Sauvegarde dans la config pour le chargement offline
-			var config = Config.Load();
-			config.Set("home", identifier.ToString(identifier.IsLocal(user.Server) ? null : identifier.Server));
+			config = Config.Load();
+			config.Set("world.hash", hash);
+			config.Set("world.id", id);
 			config.Save();
 
 			CoreAPI.LoggerAPI.LogDebug($"[World] Home world '{identifier}' ready. Config updated (hash: {hash}).");

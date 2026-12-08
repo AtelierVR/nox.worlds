@@ -50,12 +50,11 @@ namespace Nox.Worlds.Runtime.Clients {
 
 		private void OnClick() {
 			Logger.LogDebug($"{_instance} ({reference.Page.World}) clicked");
-			Client.UiAPI?.SendGoto(
+			Client.UiAPI?.Navigate(
 				reference.Page.MId,
 				"instance",
-				"instance",
-				_instance,
-				reference.Page.World
+				("instance", _instance),
+				("world", reference.Page.World)
 			);
 		}
 

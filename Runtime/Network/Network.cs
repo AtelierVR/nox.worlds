@@ -39,14 +39,12 @@ namespace Nox.Worlds.Runtime.Network {
 			Main.Instance.CoreAPI.EventAPI.Emit("world_fetch", world);
 		}
 
-		private (string, string) Optimize(Identifier ide) {
-			var crt = Main.UserAPI?.Current?.Server;
-			if (!string.IsNullOrEmpty(crt))
-				return ide.IsLocal(crt)
-					? (ide.ToShortString(false), crt)
-					: (ide.ToShortString(), crt);
-			return (ide.ToShortString(), ide.Server);
-		}
+		/// <summary>
+		/// Id to put on the route and the server to call: through the server of the session when there is one, on the
+		/// server of the world itself otherwise (see <see cref="AssetIdentifierExtensions.Optimize"/>).
+		/// </summary>
+		private (string, string) Optimize(Identifier ide)
+			=> ide.Optimize(Main.UserAPI?.Current?.Server);
 
 		/// <summary>Filters of a world search, mapped onto the generic collection filters.</summary>
 		private static AssetSearchRequest ToAssetSearchRequest(SearchRequest data)

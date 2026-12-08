@@ -26,7 +26,8 @@
     "Nox.CCK.Audio",
     "Nox.Settings",
     "Nox.CCK.Settings",
-    "Unity.TextMeshPro"
+    "Unity.TextMeshPro",
+    "Nox.CCK.UI"
   ],
   "includePlatforms": [],
   "excludePlatforms": [],

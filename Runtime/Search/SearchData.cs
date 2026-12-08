@@ -18,6 +18,6 @@ namespace Nox.Worlds.Runtime.Search {
 			=> UniTask.FromResult(ImageSource.FromUrl(Reference.BestImage(1f)?.Url));   // square result slot
 
 		public void OnClick(int menuId)
-			=> Client.UiAPI?.SendGoto(menuId, WorldPage.GetStaticKey(), "world", Reference);
+			=> Client.UiAPI?.Navigate(menuId, WorldPage.GetStaticKey(), ("world", Reference));
 	}
 }

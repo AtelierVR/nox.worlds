@@ -49,7 +49,8 @@ namespace Nox.Worlds.Runtime.SceneGroups {
 				group.Bundle = await GlobalAssetBundleManager.LoadFileAsync(
 					path,
 					group.CacheId,
-					new Progress<float>(p => progress?.Invoke(p * 0.3f))
+					new Progress<float>(p => progress?.Invoke(p * 0.3f)),
+					token
 				);
 			} catch (Exception e) {
 				Logger.LogError(new Exception($"Exception while loading AssetBundle from path: {path}", e));
