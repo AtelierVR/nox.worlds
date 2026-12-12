@@ -187,6 +187,7 @@ namespace Nox.Worlds.Pipeline {
 				BuildResult Fail(BuildResult result) {
 					state.Copy?.Dispose();
 					state.Copy = null;
+					CloseTemporaryScenes(state.TempPath);
 					return Finish(result);
 				}
 
@@ -283,6 +284,7 @@ namespace Nox.Worlds.Pipeline {
 					// The copy has served its purpose: delete it before notifying the listeners
 					state.Copy.Dispose();
 					state.Copy = null;
+					CloseTemporaryScenes(state.TempPath);
 
 					// Report progress: Cleanup
 					state.ProgressCallback?.Invoke(0.95f, "Cleaning up...");
@@ -302,6 +304,7 @@ namespace Nox.Worlds.Pipeline {
 					// Restore scene on error
 					state.Copy?.Dispose();
 					state.Copy = null;
+					CloseTemporaryScenes(state.TempPath);
 					EditorSceneManager.RestoreSceneManagerSetup(rollback);
 					Logger.LogError(new Exception("Build failed with exception", e));
 					return Finish(
@@ -329,6 +332,37 @@ namespace Nox.Worlds.Pipeline {
 					}
 				);
 			}
+		}
+
+		/// <summary>
+		/// Closes the scenes the build opened under its temporary folder. A failed build must not leave
+		/// them in the editor's hierarchy: they point at <c>Assets/Temp/</c> and are deleted right after.
+		/// </summary>
+		private static void CloseTemporaryScenes(string tempPath) {
+			if (string.IsNullOrEmpty(tempPath))
+				return;
+
+			var root = tempPath.Replace('\\', '/').TrimEnd('/');
+			if (!root.StartsWith("Assets/", StringComparison.Ordinal))
+				return;
+
+			var closed = false;
+			for (var i = EditorSceneManager.sceneCount - 1; i >= 0; i--) {
+				var scene = EditorSceneManager.GetSceneAt(i);
+				var path  = scene.path?.Replace('\\', '/');
+				if (string.IsNullOrEmpty(path) || !path.StartsWith(root + "/", StringComparison.Ordinal))
+					continue;
+
+				try {
+					EditorSceneManager.CloseScene(scene, true);
+					closed = true;
+				} catch (Exception e) {
+					Logger.LogWarning($"Could not close the temporary scene '{path}': {e.Message}");
+				}
+			}
+
+			if (closed)
+				AssetDatabase.Refresh();
 		}
 
 		/// <summary>

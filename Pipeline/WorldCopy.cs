@@ -130,14 +130,29 @@ namespace Nox.Worlds.Pipeline {
 			_disposed = true;
 
 			if (Scene.IsValid() && Scene.isLoaded) {
+				// A failed save must not keep the copy in the hierarchy: closing always wins.
 				if (Scene.isDirty)
-					EditorSceneManager.SaveScene(Scene);
-				EditorSceneManager.CloseScene(Scene, true);
+					try {
+						EditorSceneManager.SaveScene(Scene);
+					} catch (Exception e) {
+						Logger.LogWarning($"Could not save the world copy before closing it: {e.Message}");
+					}
+
+				try {
+					EditorSceneManager.CloseScene(Scene, true);
+				} catch (Exception e) {
+					Logger.LogWarning($"Could not close the world copy '{ScenePath}': {e.Message}");
+				}
 
 				// Rendre la scène d'origine active : la copie l'a remplacée en s'ouvrant
 				if (_sourceScene.IsValid() && _sourceScene.isLoaded)
 					SceneManager.SetActiveScene(_sourceScene);
 			}
+
+			// The Scriptable Build Pipeline opens the bundled scene itself: the copy can be loaded
+			// again under the same path even though `Scene` was closed above. Deleting the asset of a
+			// loaded scene leaves a ghost (dirty, pointing at a missing file) in the hierarchy.
+			CloseLoadedCopy();
 
 			if (!string.IsNullOrEmpty(ScenePath))
 				AssetDatabase.DeleteAsset(ScenePath);
@@ -149,6 +164,28 @@ namespace Nox.Worlds.Pipeline {
 				AssetDatabase.DeleteAsset(_folder);
 
 			AssetDatabase.Refresh();
+		}
+
+		/// <summary>
+		/// Closes every loaded scene still pointing at <see cref="ScenePath"/> (the pipeline may have
+		/// reloaded the copy), so the temp asset can be deleted without leaving a ghost scene.
+		/// </summary>
+		private void CloseLoadedCopy() {
+			if (string.IsNullOrEmpty(ScenePath))
+				return;
+
+			var path = ScenePath.Replace('\\', '/');
+			for (var i = EditorSceneManager.sceneCount - 1; i >= 0; i--) {
+				var scene = EditorSceneManager.GetSceneAt(i);
+				if (scene.path?.Replace('\\', '/') != path)
+					continue;
+
+				try {
+					EditorSceneManager.CloseScene(scene, true);
+				} catch (Exception e) {
+					Logger.LogWarning($"Could not close the world copy '{path}': {e.Message}");
+				}
+			}
 		}
 
 		/// <summary>
