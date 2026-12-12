@@ -11,7 +11,8 @@
         "UniTask",
         "Nox.Worlds",
         "Nox.Assets",
-        "Nox.CCK.Assets"
+        "Nox.CCK.Assets",
+        "Nox.CCK.Network"
     ],
     "includePlatforms": [],
     "excludePlatforms": [],
