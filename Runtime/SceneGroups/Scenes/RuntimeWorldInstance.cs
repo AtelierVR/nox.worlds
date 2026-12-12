@@ -36,12 +36,13 @@ namespace Nox.Worlds.Runtime.SceneGroups.Scenes {
 				container.GetComponentInChildren<IWorldDescriptor>(false)
 			);
 
-			container.name = $"[{GetType().Name}_{instance.GetId()}]";
-
 			if (instance.Descriptor == null) {
+				Logger.LogWarning($"World instance '{Prefab.name}' has no IWorldDescriptor: skipping it.");
 				container.Destroy();
 				return -1;
 			}
+
+			container.name = $"[{GetType().Name}_{instance.GetId()}]";
 
 			instance.Descriptor.FindModules();
 
