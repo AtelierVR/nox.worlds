@@ -7,6 +7,9 @@ using Nox.Worlds;
 
 namespace Nox.CCK.Worlds {
 	public class WorldDescriptor : AssetDescriptor<IWorldModule>, IWorldDescriptor, ICompilable {
+		public override string Kind
+			=> "world";
+
 		#region Build
 
 		#if UNITY_EDITOR
